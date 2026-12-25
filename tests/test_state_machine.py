@@ -1,7 +1,9 @@
-import pytest
 from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
 from app.models import Monitor, MonitorState, Transition
-from app.worker import _apply_state_machine, FAILURES_BEFORE_DOWN
+from app.worker import _apply_state_machine
 
 
 def make_monitor(**kwargs) -> Monitor:
@@ -11,7 +13,7 @@ def make_monitor(**kwargs) -> Monitor:
     monitor.url = "http://example.com"
     monitor.state = kwargs.get("state", MonitorState.unknown)
     monitor.consecutive_failures = kwargs.get("consecutive_failures", 0)
-    monitor.webhook_url = kwargs.get("webhook_url", None)
+    monitor.webhook_url = kwargs.get("webhook_url")
     return monitor
 
 

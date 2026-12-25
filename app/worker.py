@@ -15,6 +15,9 @@ logger = logging.getLogger(__name__)
 
 FAILURES_BEFORE_DOWN = 3
 
+# the event loop keeps only weak references to tasks: hold them until they finish
+_webhook_tasks: set[asyncio.Task] = set()
+
 
 async def _send_webhook(
     webhook_url: str,
@@ -86,7 +89,7 @@ async def _apply_state_machine(
         )
 
         if monitor.webhook_url:
-            asyncio.create_task(
+            task = asyncio.create_task(
                 _send_webhook(
                     webhook_url=monitor.webhook_url,
                     monitor=monitor,
@@ -95,6 +98,8 @@ async def _apply_state_machine(
                     last_error=last_error,
                 )
             )
+            _webhook_tasks.add(task)
+            task.add_done_callback(_webhook_tasks.discard)
 
 
 async def _ping_monitor(db: AsyncSession, monitor: Monitor) -> None:

@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt ruff
+      - name: Lint
+        run: ruff check .
+      - name: Tests
+        run: pytest -q
+
+  # the whole stack: MariaDB schema, API and the worker that pings a real URL
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build --wait --wait-timeout 120
+      - name: Create a monitor and wait for the first check
+        run: |
+          for i in $(seq 30); do curl -fsS http://localhost:8001/healthz && break; sleep 2; done
+          curl -fsS -X POST http://localhost:8001/monitors -H 'Content-Type: application/json' \
+            -d '{"name":"self","url":"http://localhost:8000/healthz","check_interval_sec":30,"expected_status":200,"timeout_sec":5}'
+          for i in $(seq 30); do
+            curl -fsS http://localhost:8001/monitors/1 | tee state.json | grep -q '"state":"up"' && exit 0
+            sleep 2
+          done
+          cat state.json; docker compose logs app; exit 1
