@@ -1,10 +1,8 @@
 from datetime import datetime
-from typing import Optional
 
 from pydantic import BaseModel, HttpUrl, field_validator
 
 from app.models import MonitorState, MonitorStatus
-
 
 # ── Monitor ────────────────────────────────────────────────────────────────────
 
@@ -14,7 +12,7 @@ class MonitorCreate(BaseModel):
     check_interval_sec: int = 60
     expected_status: int = 200
     timeout_sec: int = 10
-    webhook_url: Optional[HttpUrl] = None
+    webhook_url: HttpUrl | None = None
 
     @field_validator("check_interval_sec")
     @classmethod
@@ -39,30 +37,30 @@ class MonitorCreate(BaseModel):
 
 
 class MonitorUpdate(BaseModel):
-    name: Optional[str] = None
-    check_interval_sec: Optional[int] = None
-    expected_status: Optional[int] = None
-    timeout_sec: Optional[int] = None
-    webhook_url: Optional[HttpUrl] = None
-    status: Optional[MonitorStatus] = None
+    name: str | None = None
+    check_interval_sec: int | None = None
+    expected_status: int | None = None
+    timeout_sec: int | None = None
+    webhook_url: HttpUrl | None = None
+    status: MonitorStatus | None = None
 
     @field_validator("check_interval_sec")
     @classmethod
-    def interval_min_30(cls, v: Optional[int]) -> Optional[int]:
+    def interval_min_30(cls, v: int | None) -> int | None:
         if v is not None and v < 30:
             raise ValueError("check_interval_sec must be >= 30")
         return v
 
     @field_validator("timeout_sec")
     @classmethod
-    def timeout_min_1(cls, v: Optional[int]) -> Optional[int]:
+    def timeout_min_1(cls, v: int | None) -> int | None:
         if v is not None and v < 1:
             raise ValueError("timeout_sec must be >= 1")
         return v
 
     @field_validator("expected_status")
     @classmethod
-    def valid_http_status(cls, v: Optional[int]) -> Optional[int]:
+    def valid_http_status(cls, v: int | None) -> int | None:
         if v is not None and not (100 <= v <= 599):
             raise ValueError("expected_status must be a valid HTTP status code (100-599)")
         return v
@@ -77,8 +75,8 @@ class MonitorResponse(BaseModel):
     timeout_sec: int
     state: MonitorState
     status: MonitorStatus
-    webhook_url: Optional[str] = None
-    last_checked_at: Optional[datetime] = None
+    webhook_url: str | None = None
+    last_checked_at: datetime | None = None
     consecutive_failures: int
     created_at: datetime
     updated_at: datetime
@@ -92,11 +90,11 @@ class CheckResponse(BaseModel):
     id: int
     monitor_id: int
     checked_at: datetime
-    status_code: Optional[int] = None
-    latency_ms: Optional[int] = None
+    status_code: int | None = None
+    latency_ms: int | None = None
     is_ok: bool
-    error_message: Optional[str] = None
-    body_hash: Optional[str] = None
+    error_message: str | None = None
+    body_hash: str | None = None
 
     model_config = {"from_attributes": True}
 

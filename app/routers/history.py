@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models import Check, Monitor, MonitorStatus
 from app.schemas import CheckResponse, ErrorResponse, UptimeResponse
+from app.uptime import uptime_percent
 
 router = APIRouter(prefix="/monitors", tags=["history"])
 
@@ -83,12 +84,11 @@ async def get_uptime(
     row = result.one()
     total = row.total or 0
     ok = int(row.ok or 0)
-    uptime_percent = round((ok / total) * 100, 2) if total > 0 else 0.0
 
     return UptimeResponse(
         monitor_id=monitor_id,
         window=window,
         total_checks=total,
         ok_checks=ok,
-        uptime_percent=uptime_percent,
+        uptime_percent=uptime_percent(ok, total),
     )

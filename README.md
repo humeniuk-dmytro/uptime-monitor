@@ -1,142 +1,93 @@
 # URL Uptime Monitor
 
-Мінімалістичний backend-сервіс для моніторингу доступності HTTP-ендпоінтів.
+[![CI](https://github.com/humeniuk-dmytro/uptime-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/humeniuk-dmytro/uptime-monitor/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.12-blue)
+![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
-## Стек
+A small backend service that checks HTTP endpoints on a schedule, stores every result, detects when a
+service goes down or recovers, and sends a webhook on each change.
 
-- **Python 3.12+** / FastAPI / SQLAlchemy (async)
-- **MariaDB** — основне сховище
-- **httpx** — HTTP-клієнт для пінгів
-- **asyncio** — фоновий scheduler (без зовнішніх черг)
+**Stack:** Python 3.12, FastAPI, async SQLAlchemy, MariaDB, httpx. The scheduler is a plain `asyncio`
+worker, with no external queue.
 
----
-
-## Як запустити
-
-### Через Docker (рекомендовано)
+## Quick start
 
 ```bash
 docker compose up --build
 ```
 
-API буде доступне на `http://localhost:8001`
-Swagger UI: `http://localhost:8001/docs`
+API: `http://localhost:8001`, Swagger UI: `http://localhost:8001/docs`.
 
-### Локально (без Docker)
-
-1. Підняти MariaDB будь-яким способом
-2. Створити `.env` файл:
+<details>
+<summary>Without Docker</summary>
 
 ```bash
-cp .env.example .env
-# відредагувати DATABASE_URL під свій хост
-```
-
-3. Встановити залежності та запустити:
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
+cp .env.example .env          # point DATABASE_URL at your MariaDB
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
----
+</details>
 
-## Ендпоінти
+## API
 
-| Метод | URL | Опис |
+| Method | URL | What it does |
 |---|---|---|
-| POST | `/monitors` | Створити монітор |
-| GET | `/monitors` | Список моніторів |
-| GET | `/monitors/{id}` | Деталі монітора |
-| PATCH | `/monitors/{id}` | Оновити монітор |
-| DELETE | `/monitors/{id}` | М'яке видалення |
-| GET | `/monitors/{id}/history` | Історія перевірок |
-| GET | `/monitors/{id}/uptime` | Uptime % за вікном |
-| GET | `/healthz` | Healthcheck |
-
-### Приклад створення монітора
+| POST | `/monitors` | Create a monitor |
+| GET | `/monitors` | List monitors |
+| GET | `/monitors/{id}` | Monitor details |
+| PATCH | `/monitors/{id}` | Update a monitor |
+| DELETE | `/monitors/{id}` | Soft delete |
+| GET | `/monitors/{id}/history` | Check history |
+| GET | `/monitors/{id}/uptime?window=24h` | Uptime %, window `1h`, `24h`, `7d` or `30d` |
+| GET | `/healthz` | Health check |
 
 ```bash
 curl -X POST http://localhost:8001/monitors \
   -H "Content-Type: application/json" \
-  -d '{
-    "name": "Google",
-    "url": "https://google.com",
-    "check_interval_sec": 60,
-    "expected_status": 200,
-    "timeout_sec": 10
-  }'
+  -d '{"name": "Example", "url": "https://example.com", "check_interval_sec": 60,
+       "expected_status": 200, "timeout_sec": 10}'
 ```
 
-### Uptime за останні 24 години
+## How a state changes
 
-```bash
-curl http://localhost:8001/monitors/1/uptime?window=24h
+```mermaid
+stateDiagram-v2
+    [*] --> unknown
+    unknown --> up: first success
+    unknown --> down: 3 failures in a row
+    up --> down: 3 failures in a row
+    down --> up: first success
 ```
 
-Доступні вікна: `1h`, `24h`, `7d`, `30d`
+Three failures in a row are required before `down`, so one lost packet does not raise an alert. Every change is
+written to `transitions`; if the monitor has a `webhook_url`, a POST request is sent as well.
 
----
+## Database
 
-## Схема БД
-
-### Таблиці
-
-- **monitors** — список сервісів що моніторяться
-- **checks** — кожен результат HTTP-пінгу
-- **transitions** — лог змін стану (unknown/up/down)
-
-### Індекси та їх обґрунтування
-
-| Індекс | Таблиця | Причина |
+| Table | Contents | Index and why it exists |
 |---|---|---|
-| `idx_monitors_status_last_checked` | monitors | Воркер шукає активні монітори по `status + last_checked_at` на кожен тік |
-| `idx_checks_monitor_checked` | checks | `/history` і `/uptime` завжди фільтрують по `monitor_id + checked_at DESC` |
-| `idx_transitions_monitor` | transitions | Лог переходів по конкретному монітору |
+| `monitors` | What to check | `status + last_checked_at`: the worker looks up due monitors on every tick |
+| `checks` | Every check result | `monitor_id + checked_at DESC`: used by both `/history` and `/uptime` |
+| `transitions` | State change log | `monitor_id`: changes of one monitor |
 
----
-
-## State machine
-unknown ──(1й успіх)──► up
-unknown ──(3 фейли)──► down
-up      ──(3 фейли підряд)──► down
-down    ──(1 успіх)──► up
-
-При кожному переході пишеться рядок в таблицю `transitions`.
-Якщо заданий `webhook_url` — відправляється POST-запит.
-
----
-
-## Тести
+## Tests
 
 ```bash
-pytest tests/ -v
+pytest -q
 ```
 
----
+Unit tests cover the state machine and the uptime calculation and need no database. CI also starts the
+whole stack with Docker Compose, creates a monitor through the API and waits until the worker marks it `up`.
 
-## На що пішов час
+## Known limits
 
-| Фаза | Час |
-|---|---|
-| Схема БД + моделі | ~45 хв |
-| REST API (CRUD + history + uptime) | ~1.5 год |
-| Worker + state machine + webhook | ~1.5 год |
-| Docker + конфігурація | ~30 хв |
-| Тести | ~45 хв |
-| README + документація | ~20 хв |
+- No authentication: run it on a private network only.
+- `/history` has a simple `limit`, without cursor pagination.
+- `expected_status` is a single code, not a range such as `2xx`.
+- Due monitors are checked one after another, so many slow endpoints delay each other.
 
----
+## License
 
-## Що б доробив у v2
-
-1. **Аутентифікація** — API keys або JWT, зараз API повністю відкрите
-2. **Pagination** на `/history` — курсорна пагінація замість простого `limit`
-3. **Prometheus `/metrics`** — лічильники `checks_total`, `failures_total`
-4. **Maintenance windows** — не алертити в заданий часовий проміжок
-5. **Rate-limit на webhook** — не більше 1 сповіщення / 5 хвилин на монітор
-6. **Діапазони статусів** — `expected_status: "2xx"` або `[200, 201, 204]`
-7. **Окремий worker-процес** — `python -m worker` замість asyncio task для кращої ізоляції
-8. **Alerting** — email/Slack нотифікації крім webhook
+MIT

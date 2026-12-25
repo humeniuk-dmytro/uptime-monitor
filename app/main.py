@@ -42,7 +42,7 @@ async def startup() -> None:
         await conn.run_sync(Base.metadata.create_all)
 
     logger.info("Starting background worker...")
-    asyncio.create_task(run_worker())
+    app.state.worker = asyncio.create_task(run_worker())
 
 
 @app.on_event("shutdown")
